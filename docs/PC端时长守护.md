@@ -207,6 +207,10 @@ HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\EtalienTimeGuard
 | `WM_POWERBROADCAST` 的接收条件 | 必须是真顶层窗口，message-only 窗口收不到广播 |
 | Flutter 界面抓控件 | `PrintWindow` 对 GPU 渲染无效，截图用 `ImageGrab` + 窗口置顶 |
 | 自启位置 | 注册表 Run 键：`pythonw.exe` + 脚本路径，登录即触发 |
+| 自启用基础解释器 | 装的是 `sys.base_prefix` 下的 `pythonw.exe`，不是 venv 里的转发脚本。venv 的转发器会为真解释器子进程建 kill-on-close 作业对象，关机时转发器先被结束、子进程跟着被杀，日志一个字节都写不出 |
+| `x-eta` 的 `os` / `ver` 要与 token 来源端配对 | PC 端 `os=2`、App 端 `os=1`，配错一律回 `401 token expired`（不是权限问题）。`ver` 必须现读：App 端由 `android_ver()` 读 `dumpsys package`，PC 端由 `scan` 从内存抓，客户端升级后自动跟上 |
+| `dvc` 与 token 来源端无关 | 用本机那一个（落 `output/device.txt`），服务端会校验它**属于当前账号**；占位值或拿 App 的 `android_id` 都回 `400 invalid device id` |
+| 两份 token 权限是账号级的 | 不分端：App 那份调 PC 的读接口和暂停写接口都能过（写接口回 `500 can not update same`，不是 401）。`os`/`ver` 只是客户端标识，不用来卡鉴权 |
 | 内存里的中文串 | Dart AOT 做了处理，从英文侧（类名、路径）找线索 |
 
 ---
@@ -294,10 +298,10 @@ PC 端冷启动实验（10-05 03:18）：
    `dumpsys package` 现读，**不写死**：写死的话 App 一升级就全线 401。
    **不看 token 变没变**：`saved` / `ts` 就是
    「谁最新」的依据，跳过写入会让这份的时间戳停在旧值，选凭据时就轮不到它。
-2. **PC 端**：`guard` 读 `cred.json`，**按保存时间从新到旧探活** —— 谁最后被刷新过
-   谁最可能还有效。哪份通过用哪份，选中的会被钉住，后续请求按它的 os/ver 拼 x-eta。
-3. 撞上 401：模拟器端冷启动 App 逼它续期后再读一次；PC 端只能**重新登录**客户端，
-   再用 `etapi.py scan` 抓一份新的。都不行就打醒目日志。
+2. **PC 端**：`guard` 读 `cred.json`，**按保存时间从新到旧探活**（`cred_rank()`）——
+   谁最后被刷新过谁最可能还有效。哪份通过用哪份，选中的会被钉住，后续请求按它的 os/ver 拼 x-eta。
+3. 撞上 401：模拟器端冷启动 App 逼它续期后再读一次（`read_progress(auto_renew=True)`）；
+   PC 端只能**重新登录**客户端，再用 `etapi.py scan` 抓一份新的。都不行就打醒目日志。
 
 ### 守护进程的自愈策略
 
